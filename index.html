@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Heat Distribution in a Metal Plate — Partial Derivatives</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0b1120;
+      color: #f8fafc;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: #1e293b;
+      border-bottom: 2px solid #38bdf8;
+      padding: 1rem 1.5rem;
+      text-align: center;
+    }
+    header h1 { font-size: 1.25rem; letter-spacing: 0.5px; color: #38bdf8; }
+    header p { font-size: 0.88rem; color: #cbd5e1; margin-top: 0.25rem; }
+    .container {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 1rem;
+      padding: 1rem 1.5rem;
+      flex: 1;
+    }
+    @media (max-width: 900px) {
+      .container { grid-template-columns: 1fr; }
+    }
+    .stage {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      position: relative;
+      min-height: 480px;
+      overflow: hidden;
+    }
+    canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .badge-hint {
+      position: absolute;
+      bottom: 10px;
+      left: 12px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid #334155;
+      color: #94a3b8;
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 5px;
+      pointer-events: none;
+    }
+    .panel {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+    .card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 0.75rem;
+      font-size: 0.84rem;
+      line-height: 1.5;
+    }
+    .card h3 {
+      font-size: 0.9rem;
+      color: #38bdf8;
+      margin-bottom: 0.4rem;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 0.25rem;
+    }
+    .scale-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0.2rem 0;
+      font-size: 0.82rem;
+    }
+    .swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+    .slider-box label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.83rem;
+      margin-bottom: 0.25rem;
+    }
+    input[type="range"] { width: 100%; accent-color: #38bdf8; }
+    .val-highlight { color: #facc15; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>HEAT DISTRIBUTION IN A METAL PLATE USING PARTIAL DERIVATIVES</h1>
+  <p>Interactive 2D Contour Plate &amp; 3D Temperature Profile T = f(x, y) &bull; Group No. 4</p>
+</header>
+
+<div class="container">
+  <div class="stage">
+    <canvas id="heatCanvas"></canvas>
+    <div class="badge-hint">Drag to rotate 3D view &bull; Scroll to zoom &bull; Move sliders to inspect sensor</div>
+  </div>
+
+  <aside class="panel">
+    <div class="card">
+      <h3>Partial Derivatives &amp; Heat Equation</h3>
+      <div><strong>&part;T/&part;x</strong> = rate of change along x</div>
+      <div><strong>&part;T/&part;y</strong> = rate of change along y</div>
+      <div style="margin-top:4px; color:#38bdf8; font-family:monospace;">
+        &part;T/&part;t = &alpha;(&part;&sup2;T/&part;x&sup2; + &part;&sup2;T/&part;y&sup2;)
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Temp Scale (&deg;C)</h3>
+      <div class="scale-row"><span class="swatch" style="background:#ef4444;"></span> Red = 100&deg;C (Hotspot T<sub>max</sub>)</div>
+      <div class="scale-row"><span class="swatch" style="background:#f97316;"></span> Orange = 75&deg;C</div>
+      <div class="scale-row"><span class="swatch" style="background:#eab308;"></span> Yellow = 60&deg;C</div>
+      <div class="scale-row"><span class="swatch" style="background:#22c55e;"></span> Green = 45&deg;C</div>
+      <div class="scale-row"><span class="swatch" style="background:#3b82f6;"></span> Blue = 25&deg;C (Room Temp Edge)</div>
+    </div>
+
+    <div class="card slider-box">
+      <h3>Interactive Probe Controls</h3>
+      <label>Hotspot Max Temp: <span id="lblMax" class="val-highlight">100 &deg;C</span></label>
+      <input type="range" id="inMax" min="60" max="120" value="100">
+
+      <label style="margin-top:0.5rem;">Sensor X Position: <span id="lblX" class="val-highlight">0.40</span></label>
+      <input type="range" id="inX" min="-1.2" max="1.2" step="0.05" value="0.40">
+
+      <label style="margin-top:0.5rem;">Sensor Y Position: <span id="lblY" class="val-highlight">0.30</span></label>
+      <input type="range" id="inY" min="-1.2" max="1.2" step="0.05" value="0.30">
+    </div>
+
+    <div class="card" id="liveStats">
+      Loading sensor values...
+    </div>
+  </aside>
+</div>
+<script>
+(function() {
+  const canvas = document.getElementById("heatCanvas");
+  const ctx = canvas.getContext("2d");
+
+  let rotZ = -0.55;
+  let rotX = 0.65;
+  let zoom = 1.0;
+  let dragging = false;
+  let prev = { x: 0, y: 0 };
+
+  let tMax = 100;
+  let sx = 0.40;
+  let sy = 0.30;
+
+  function resize() {
+    const box = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(300, box.width) * dpr;
+    canvas.height = Math.max(300, box.height) * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  canvas.addEventListener("mousedown", function(e) {
+    dragging = true;
+    prev = { x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener("mouseup", function() { dragging = false; });
+  window.addEventListener("mousemove", function(e) {
+    if (!dragging) return;
+    rotZ += (e.clientX - prev.x) * 0.008;
+    rotX = Math.max(0.2, Math.min(1.4, rotX + (e.clientY - prev.y) * 0.008));
+    prev = { x: e.clientX, y: e.clientY };
+  });
+  canvas.addEventListener("wheel", function(e) {
+    e.preventDefault();
+    zoom = Math.max(0.6, Math.min(1.7, zoom - e.deltaY * 0.0008));
+  }, { passive: false });
+
+  function getTemp(x, y) {
+    const r2 = x * x + y * y;
+    return 25 + (tMax - 25) * Math.exp(-1.15 * r2);
+  }
+
+  function getColorForTemp(temp) {
+    if (temp >= 85) return "#ef4444";
+    if (temp >= 68) return "#f97316";
+    if (temp >= 52) return "#eab308";
+    if (temp >= 38) return "#22c55e";
+    return "#3b82f6";
+  }
+
+  function project(x, y, z) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.width / dpr;
+    const h = canvas.height / dpr;
+    const scale = Math.min(w * 0.13, h * 0.22) * zoom;
+
+    const cz = Math.cos(rotZ), sz = Math.sin(rotZ);
+    const x1 = x * cz - y * sz;
+    const y1 = x * sz + y * cz;
+
+    const cx = Math.cos(rotX), sxr = Math.sin(rotX);
+    const y2 = y1 * cx - z * sxr;
+    const z2 = y1 * sxr + z * cx;
+
+    return {
+      px: w * 0.5 + x1 * scale,
+      py: h * 0.56 + y2 * scale * 0.85 - z2 * scale * 0.35
+    };
+  }
+
+  function line3D(a, b, color, width) {
+    const p1 = project(a[0], a[1], a[2]);
+    const p2 = project(b[0], b[1], b[2]);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width || 1.5;
+    ctx.beginPath();
+    ctx.moveTo(p1.px, p1.py);
+    ctx.lineTo(p2.px, p2.py);
+    ctx.stroke();
+  }
+
+  function point3D(p, color, r) {
+    const pt = project(p[0], p[1], p[2]);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(pt.px, pt.py, r || 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  function updateStats() {
+    const T = getTemp(sx, sy);
+    const factor = -2.3 * (T - 25);
+    const dTdx = factor * sx;
+    const dTdy = factor * sy;
+    const gradMag = Math.hypot(dTdx, dTdy);
+
+    document.getElementById("liveStats").innerHTML =
+      '<h3>Live Sensor Readout</h3>' +
+      '<div><strong>Temp T(' + sx.toFixed(2) + ', ' + sy.toFixed(2) + '):</strong> <span class="val-highlight">' + T.toFixed(1) + ' &deg;C</span></div>' +
+      '<div><strong>&part;T/&part;x:</strong> ' + dTdx.toFixed(1) + ' &deg;C/unit</div>' +
+      '<div><strong>&part;T/&part;y:</strong> ' + dTdy.toFixed(1) + ' &deg;C/unit</div>' +
+      '<div><strong>Gradient ||&nabla;T||:</strong> ' + gradMag.toFixed(1) + ' &deg;C/unit</div>';
+  }
+
+  document.getElementById("inMax").oninput = function(e) {
+    tMax = parseFloat(e.target.value);
+    document.getElementById("lblMax").textContent = tMax + " °C";
+    updateStats();
+  };
+  document.getElementById("inX").oninput = function(e) {
+    sx = parseFloat(e.target.value);
+    document.getElementById("lblX").textContent = sx.toFixed(2);
+    updateStats();
+  };
+  document.getElementById("inY").oninput = function(e) {
+    sy = parseFloat(e.target.value);
+    document.getElementById("lblY").textContent = sy.toFixed(2);
+    updateStats();
+  };
+
+  function render() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.width / dpr;
+    const h = canvas.height / dpr;
+    ctx.clearRect(0, 0, w, h);
+
+    const grid = 14;
+    const span = 1.35;
+    const step = (2 * span) / grid;
+
+    // LEFT MODEL: 2D Metal Plate (offset x by -1.75)
+    const leftOffset = -1.75;
+    for (let i = 0; i < grid; i++) {
+      for (let j = 0; j < grid; j++) {
+        const x0 = -span + i * step;
+        const y0 = -span + j * step;
+        const x1 = x0 + step;
+        const y1 = y0 + step;
+        const avgT = getTemp((x0 + x1) / 2, (y0 + y1) / 2);
+
+        const p00 = project(x0 + leftOffset, y0, 0);
+        const p10 = project(x1 + leftOffset, y0, 0);
+        const p11 = project(x1 + leftOffset, y1, 0);
+        const p01 = project(x0 + leftOffset, y1, 0);
+
+        ctx.fillStyle = getColorForTemp(avgT);
+        ctx.strokeStyle = "rgba(15,23,42,0.35)";
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.moveTo(p00.px, p00.py);
+        ctx.lineTo(p10.px, p10.py);
+        ctx.lineTo(p11.px, p11.py);
+        ctx.lineTo(p01.px, p01.py);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Heat flux arrows on 2D plate pointing outward from hotspot
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+      const r1 = 0.35, r2 = 1.1;
+      line3D(
+        [leftOffset + r1 * Math.cos(a), r1 * Math.sin(a), 0.03],
+        [leftOffset + r2 * Math.cos(a), r2 * Math.sin(a), 0.03],
+        "#0f172a", 2
+      );
+    }
+
+    // RIGHT MODEL: 3D Temperature Profile T = f(x, y) (offset x by +1.75)
+    const rightOffset = 1.75;
+    // Support pillars matching physical model
+    [[-span, -span], [span, -span], [span, span], [-span, span]].forEach(function(c) {
+      line3D([c[0] + rightOffset, c[1], 0], [c[0] + rightOffset, c[1], 0.5], "#94a3b8", 2.5);
+    });
+
+    for (let i = 0; i < grid; i++) {
+      for (let j = 0; j < grid; j++) {
+        const x0 = -span + i * step;
+        const y0 = -span + j * step;
+        const x1 = x0 + step;
+        const y1 = y0 + step;
+
+        const t00 = getTemp(x0, y0);
+        const t10 = getTemp(x1, y0);
+        const t11 = getTemp(x1, y1);
+        const t01 = getTemp(x0, y1);
+        const avgT = (t00 + t10 + t11 + t01) / 4;
+
+        const zScale = 0.022;
+        const p00 = project(x0 + rightOffset, y0, t00 * zScale);
+        const p10 = project(x1 + rightOffset, y0, t10 * zScale);
+        const p11 = project(x1 + rightOffset, y1, t11 * zScale);
+        const p01 = project(x0 + rightOffset, y1, t01 * zScale);
+
+        ctx.fillStyle = getColorForTemp(avgT);
+        ctx.strokeStyle = "rgba(15,23,42,0.45)";
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(p00.px, p00.py);
+        ctx.lineTo(p10.px, p10.py);
+        ctx.lineTo(p11.px, p11.py);
+        ctx.lineTo(p01.px, p01.py);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Sensor markers synced on BOTH models
+    const sensorT = getTemp(sx, sy);
+    const sensorZ = sensorT * 0.022;
+    point3D([leftOffset + sx, sy, 0.04], "#ffffff", 5.5);
+    point3D([rightOffset + sx, sy, sensorZ], "#ffffff", 5.5);
+    line3D([rightOffset + sx, sy, 0], [rightOffset + sx, sy, sensorZ], "#facc15", 1.5);
+
+    // Labels on canvas
+    const lbl2D = project(leftOffset, span + 0.35, 0);
+    const lbl3D = project(rightOffset, span + 0.35, 0);
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("2D Metal Plate (Contour & Heat Flux)", lbl2D.px, lbl2D.py);
+    ctx.fillText("3D Temperature Profile T = f(x, y)", lbl3D.px, lbl3D.py);
+
+    requestAnimationFrame(render);
+  }
+
+  updateStats();
+  render();
+})();
+</script>
+</body>
+</html>
